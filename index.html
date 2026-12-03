@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>リレンダ ― 再レンダリングで計算する言語</title>
+<style>
+:root {
+  --paper: #f7f4ec; --ink: #23211d; --muted: #6d685e; --faint: #e3ddcf; --panel: #efeadf;
+  --void: #c8442a; --crowd: #2b4a7e; --flash: #f2c14e;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK JP", monospace;
+  --serif: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif;
+  --sans: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif;
+  color-scheme: light; box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #171614; --ink: #ebe7dd; --muted: #a39d90; --faint: #34312b; --panel: #211f1b;
+    --void: #ef6a4c; --crowd: #7ea3e0; --flash: #8a6a1c; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #171614; --ink: #ebe7dd; --muted: #a39d90; --faint: #34312b; --panel: #211f1b;
+  --void: #ef6a4c; --crowd: #7ea3e0; --flash: #8a6a1c; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: inherit; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.75 var(--sans); }
+main { max-width: 60rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; display: flex; flex-direction: column; gap: 2rem; }
+.badge { display: inline-block; font-size: .8rem; letter-spacing: .08em; color: var(--void); border: 1px solid var(--void); padding: .1rem .6rem; }
+h1 { font: 400 clamp(2.2rem, 6vw, 3.2rem)/1.15 var(--serif); margin: .75rem 0 0; letter-spacing: .05em; }
+.kicker { margin: .25rem 0 0; color: var(--muted); }
+.rule { margin: 1.25rem 0 0; max-width: 38em; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; }
+@media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+label.small, .small { font-size: .85rem; color: var(--muted); }
+select, textarea, button, input { font: inherit; color: inherit; }
+select { background: var(--paper); border: 1px solid var(--faint); padding: .35rem .5rem; max-width: 100%; }
+textarea { width: 100%; min-height: 14rem; resize: vertical; background: var(--panel); border: 1px solid var(--faint); padding: .75rem; font: .95rem/1.7 var(--mono); tab-size: 2; }
+.err { color: var(--void); font-size: .85rem; min-height: 1.5em; margin: .25rem 0 0; white-space: pre-wrap; }
+.bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }
+button { background: var(--ink); color: var(--paper); border: 0; padding: .5rem 1rem; cursor: pointer; letter-spacing: .04em; }
+button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--faint); }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--void); outline-offset: 2px; }
+input[type="range"] { accent-color: var(--void); width: 7rem; }
+.status { font: 400 1.25rem/1.4 var(--serif); margin: 0 0 .75rem; }
+.status.halt { color: var(--crowd); }
+.status.loop { color: var(--void); }
+.cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .6rem; }
+.cell { border: 1px solid var(--faint); padding: .6rem .75rem; background: var(--paper); transition: background-color .5s ease-out; }
+.cell.hot { background: var(--flash); transition: none; }
+.cell .name { font: .85rem/1.3 var(--mono); color: var(--muted); word-break: break-all; }
+.cell .val { font: 600 1.5rem/1.3 var(--mono); font-variant-numeric: tabular-nums; word-break: break-all; }
+.cell .renders { font-size: .75rem; color: var(--muted); }
+.log { margin-top: 1rem; max-height: 14rem; overflow: auto; border-top: 1px solid var(--faint); font: .8rem/1.6 var(--mono); color: var(--muted); }
+.log div { padding: .1rem 0; border-bottom: 1px dashed var(--faint); white-space: nowrap; }
+.note { color: var(--muted); font-size: .85rem; max-width: 42em; margin: 0; }
+footer { border-top: 1px solid var(--faint); padding-top: 1.25rem; color: var(--muted); font-size: .85rem; }
+footer p { margin: 0 0 .5rem; max-width: 44em; }
+a { color: inherit; text-underline-offset: .2em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="badge">空白ガチャ 第1回 ・ react × programming-language</span>
+    <h1>リレンダ</h1>
+    <p class="kicker">再レンダリングで計算する言語</p>
+    <p class="rule">各行はひとつの <code>useState</code>。描き直すたびに、全員がいっせいに次の値を計算する。誰の値も変わらなくなったら、Reactは描き直しをやめる。それがこの言語の「停止」だ。</p>
+  </header>
+  <div id="root"></div>
+  <p class="note">書き方は <code>名前: 初期値 -&gt; 次の値の式</code>。式には数、ほかのセルの名前、<code>+ - * / %</code>、比較、<code>&amp;&amp; || !</code>、<code>条件 ? A : B</code>、<code>min max abs floor sqrt</code> が使える。名前は日本語でもいい。<code>#</code> から行末まではコメント。各セルの下の「描き直し」の回数は、そのセルの部品がReactに実際に描き直された回数で、値が変わらなかったセルは描き直されない。</p>
+  <footer>
+    <p>空白ガチャ：<a href="https://howtoburnsalmon.github.io/VoidMap/">空白地図</a> の「空白をひとつ引く」で出た組を、その日のうちに形にする試み。第1回は react × programming-language（標本の地図で予想5.2件・観測0件。のちの網羅版では観測11件で、空白ではなかった）。</p>
+    <p>確かめてみると、GitHub全体では両方のtopicを持つリポジトリが59件、スター10以上でも7件あった。JSONからアプリを作る言語や、初学者向けに自然な言葉で書ける言語にWebの開発環境を付けたものなどが先客だった。ただ、「Reactの再レンダリングそのものを計算の仕組みにした言語」は見当たらなかったので、そこに一歩目を置いた。</p>
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+(() => {
+  const { useState, useRef, useEffect, useLayoutEffect, useCallback, memo } = React;
+  const h = React.createElement;
+  const LIMIT = 1000;
+
+  const EXAMPLES = {
+    'フィボナッチ': `# 20回描き直したら止まるフィボナッチ数
+n: 0 -> n < 20 ? n + 1 : n
+a: 0 -> n < 20 ? b : a
+b: 1 -> n < 20 ? a + b : b`,
+    'コラッツ': `# 1にたどり着いたら、誰も変わらなくなって止まる
+x: 27 -> x == 1 ? 1 : (x % 2 == 0 ? x / 2 : 3 * x + 1)
+歩数: 0 -> x == 1 ? 歩数 : 歩数 + 1
+最高到達点: 27 -> max(最高到達点, x)`,
+    '最大公約数': `# ユークリッドの互除法。b が 0 になったら a が答え
+a: 1071 -> b == 0 ? a : b
+b: 462 -> b == 0 ? 0 : a % b`,
+    'カウントダウン': `# 片方が止まっても、もう片方が動く限り描き直しは続く
+秒: 10 -> max(秒 - 1, 0)
+発射: 0 -> 秒 == 0 ? 1 : 0`,
+    '止まらない': `# 0と1を行ったり来たりして、永遠に安定しない
+x: 0 -> 1 - x`,
+  };
+
+  // ---- 言語: 字句解析と、安全な式の組み立て（許した記号と名前しか通さない） ----
+  const FUNCS = { min: 'Math.min', max: 'Math.max', abs: 'Math.abs', floor: 'Math.floor', sqrt: 'Math.sqrt' };
+  const TOKEN = /\s*(?:(\d+(?:\.\d+)?)|([\p{L}_][\p{L}\p{N}_]*)|(<=|>=|==|!=|&&|\|\||[-+*/%<>!?:(),]))/uy;
+
+  function tokenize(src, line) {
+    const out = []; TOKEN.lastIndex = 0; let i = 0;
+    while (i < src.length) {
+      if (/^\s*$/.test(src.slice(i))) break;
+      TOKEN.lastIndex = i;
+      const m = TOKEN.exec(src);
+      if (!m) throw new Error(`${line}行目: 「${src.slice(i).trim()[0]}」は使えない記号`);
+      out.push(m[1] ? { t: 'num', v: m[1] } : m[2] ? { t: 'id', v: m[2] } : { t: 'op', v: m[3] });
+      i = TOKEN.lastIndex;
+    }
+    return out;
+  }
+
+  function compileExpr(src, names, line) {
+    const toks = tokenize(src, line);
+    if (!toks.length) throw new Error(`${line}行目: 式が空っぽ`);
+    let depth = 0;
+    const code = toks.map((tk, k) => {
+      if (tk.t === 'num') return tk.v;
+      if (tk.t === 'op') {
+        if (tk.v === '(') depth++;
+        if (tk.v === ')') { depth--; if (depth < 0) throw new Error(`${line}行目: 閉じかっこが多い`); }
+        if (tk.v === '==') return '===';
+        if (tk.v === '!=') return '!==';
+        return tk.v;
+      }
+      if (FUNCS[tk.v]) {
+        if (!(toks[k + 1] && toks[k + 1].v === '(')) throw new Error(`${line}行目: ${tk.v} のあとには ( が要る`);
+        return FUNCS[tk.v];
+      }
+      const idx = names.indexOf(tk.v);
+      if (idx < 0) throw new Error(`${line}行目: 「${tk.v}」というセルはない`);
+      return `v[${idx}]`;
+    }).join(' ');
+    if (depth !== 0) throw new Error(`${line}行目: かっこが閉じていない`);
+    let f;
+    try { f = new Function('v', `"use strict"; return (${code});`); }
+    catch (e) { throw new Error(`${line}行目: 式の形がおかしい`); }
+    return f;
+  }
+
+  function parse(text) {
+    const rows = [];
+    text.split('\n').forEach((raw, k) => {
+      const s = raw.replace(/#.*$/, '').trim();
+      if (!s) return;
+      const m = s.match(/^([\p{L}_][\p{L}\p{N}_]*)\s*:\s*(.+?)\s*->\s*(.+)$/u);
+      if (!m) throw new Error(`${k + 1}行目: 「名前: 初期値 -> 次の値の式」の形で書いてほしい`);
+      if (FUNCS[m[1]]) throw new Error(`${k + 1}行目: 「${m[1]}」は関数の名前なので、セルの名前には使えない`);
+      rows.push({ name: m[1], init: m[2], next: m[3], line: k + 1 });
+    });
+    if (!rows.length) throw new Error('セルがひとつもない');
+    const names = rows.map((r) => r.name);
+    if (new Set(names).size !== names.length) throw new Error('同じ名前のセルが2つある');
+    const inits = rows.map((r) => compileExpr(r.init, [], r.line));
+    const nexts = rows.map((r) => compileExpr(r.next, names, r.line));
+    const values = inits.map((f) => num(f([])));
+    return { names, nexts, values };
+  }
+
+  function num(x) {
+    if (typeof x === 'boolean') return x ? 1 : 0;
+    if (typeof x !== 'number' || !Number.isFinite(x)) throw new Error('計算の結果が数にならなかった（0で割った、など）');
+    return Math.round(x * 1e9) / 1e9;
+  }
+  const fmt = (x) => (Number.isInteger(x) ? x.toLocaleString('ja-JP') : String(x));
+
+  // ---- 表示: 値が変わったセルだけが描き直される ----
+  const Cell = memo(function Cell({ name, value }) {
+    const renders = useRef(0);
+    renders.current += 1;
+    const box = useRef(null);
+    const first = useRef(true);
+    useLayoutEffect(() => {
+      if (first.current) { first.current = false; return; }
+      const el = box.current; if (!el) return;
+      el.classList.add('hot');
+      const t = setTimeout(() => el.classList.remove('hot'), 60);
+      return () => clearTimeout(t);
+    }, [value]);
+    return h('div', { className: 'cell', ref: box },
+      h('div', { className: 'name' }, name),
+      h('div', { className: 'val' }, fmt(value)),
+      h('div', { className: 'renders' }, `描き直し ${renders.current} 回`));
+  });
+
+  function App() {
+    const [src, setSrc] = useState(EXAMPLES['フィボナッチ']);
+    const [prog, setProg] = useState(null);
+    const [values, setValues] = useState([]);
+    const [tick, setTick] = useState(0);
+    const [phase, setPhase] = useState('idle');
+    const [err, setErr] = useState('');
+    const [speed, setSpeed] = useState(6);
+    const [log, setLog] = useState([]);
+    const [runId, setRunId] = useState(0);
+
+    const load = useCallback((text) => {
+      try {
+        const p = parse(text);
+        setProg(p); setValues(p.values); setTick(0); setLog([]); setErr(''); setPhase('ready'); setRunId((x) => x + 1);
+        return p;
+      } catch (e) { setErr(e.message); setProg(null); setPhase('idle'); return null; }
+    }, []);
+
+    useEffect(() => { load(src); }, []); // 最初の例を読み込む
+
+    const step = useCallback(() => {
+      if (!prog) return;
+      let next;
+      try { next = prog.nexts.map((f) => num(f(values))); }
+      catch (e) { setErr(e.message); setPhase('error'); return; }
+      const changed = prog.names.filter((_, i) => next[i] !== values[i]);
+      if (!changed.length) { setPhase('halt'); return; }
+      const t = tick + 1;
+      setValues(next); setTick(t);
+      setLog((l) => [`#${t}  ${changed.map((n) => `${n}=${fmt(next[prog.names.indexOf(n)])}`).join('  ')}`, ...l].slice(0, 200));
+      if (t >= LIMIT) setPhase('loop');
+    }, [prog, values, tick]);
+
+    useEffect(() => {
+      if (phase !== 'run') return;
+      const t = setTimeout(step, Math.round(1000 / speed));
+      return () => clearTimeout(t);
+    }, [phase, step, speed, values]);
+
+    const status = {
+      idle: ['プログラムを読み込めていない', ''],
+      ready: ['描き直しを待っている', ''],
+      run: [`${tick.toLocaleString('ja-JP')} 回目の描き直し`, ''],
+      paused: [`${tick.toLocaleString('ja-JP')} 回目で一時停止中`, ''],
+      halt: [`${tick.toLocaleString('ja-JP')} 回描き直して安定した。停止。`, 'halt'],
+      loop: [`Too many re-renders. ${LIMIT.toLocaleString('ja-JP')} 回描き直しても安定しなかった。`, 'loop'],
+      error: ['計算の途中で止まった', 'loop'],
+    }[phase];
+
+    const running = phase === 'run';
+    const done = phase === 'halt' || phase === 'loop' || phase === 'error';
+
+    return h('div', { className: 'layout' },
+      h('section', null,
+        h('div', { className: 'bar', style: { marginTop: 0, marginBottom: '.5rem' } },
+          h('label', { className: 'small', htmlFor: 'ex' }, '例：'),
+          h('select', { id: 'ex', onChange: (e) => { const t = EXAMPLES[e.target.value]; setSrc(t); load(t); } },
+            Object.keys(EXAMPLES).map((k) => h('option', { key: k, value: k }, k)))),
+        h('textarea', { value: src, spellCheck: false, 'aria-label': 'プログラム', onChange: (e) => { setSrc(e.target.value); setPhase('idle'); } }),
+        h('p', { className: 'err', role: 'alert' }, err),
+        h('div', { className: 'bar' },
+          h('button', { type: 'button', onClick: () => { const p = (phase === 'idle' || done) ? load(src) : prog; if (p) setPhase('run'); }, disabled: running }, phase === 'paused' ? '続ける' : '実行'),
+          h('button', { type: 'button', className: 'ghost', onClick: () => setPhase('paused'), disabled: !running }, '一時停止'),
+          h('button', { type: 'button', className: 'ghost', onClick: () => { if (phase === 'idle') { if (load(src)) step(); } else if (!done) { setPhase('paused'); step(); } }, disabled: running || done }, '1回だけ'),
+          h('button', { type: 'button', className: 'ghost', onClick: () => load(src) }, '最初から'),
+          h('label', { className: 'small' }, '速さ ',
+            h('input', { type: 'range', min: 1, max: 60, value: speed, onChange: (e) => setSpeed(Number(e.target.value)) })))),
+      h('section', { 'aria-live': 'polite' },
+        h('p', { className: 'status ' + status[1] }, status[0]),
+        h('div', { className: 'cells', key: runId },
+          prog ? prog.names.map((n, i) => h(Cell, { key: n, name: n, value: values[i] })) : null),
+        h('div', { className: 'log' }, log.map((l, i) => h('div', { key: log.length - i }, l)))));
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+})();
+</script>
+</body>
+</html>
